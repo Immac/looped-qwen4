@@ -3221,7 +3221,11 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
     // the split's ids would miss later passes' selections. For shared-weight models, treat
     // every expert as used: the grouping loop below then hits the moe cache's device bank
     // per expert and async-uploads only the gaps — a superset, always sound.
-    const bool shared = lctx->model.shares_layer_weights();
+    const int loop_req = lctx->model.loop_passes_req();
+    // all-used superset only matters when the graph reads the shared weights more than
+    // once (fixed multi-pass, or adaptive multi-pass decode); a 1-pass graph's single
+    // reader has exact router ids upstream of its split
+    const bool shared = lctx->model.shares_layer_weights() && (loop_req <= 0 || loop_req > 1);
     std::vector<const ggml_tensor *> ids_list;
     if (shared) {
         st.used.assign(n_expert, true);

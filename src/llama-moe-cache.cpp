@@ -642,7 +642,13 @@ struct llama_moe_cache::impl {
                             ggml_view_2d(ctx, scale_bank, rows, g.n_slots + n_zero, scale_bank->nb[1], 0);
                         ggml_format_name(bound[k], "moe_cache.%s", scale->name);
                     }
-                    bindings[l.experts[ip]] = { il, (int32_t) ip, cached, bound };
+                    // shared-weight models alias the same expert tensors into several
+                    // logical layer slots (qwen4exp loop passes); keep the first (= physical)
+                    // binding so copy_experts() reads the physical layer's slot_map instead
+                    // of an extra-pass row only multi-pass decode ever populates
+                    if (bindings.find(l.experts[ip]) == bindings.end()) {
+                        bindings[l.experts[ip]] = { il, (int32_t) ip, cached, bound };
+                    }
                 }
                 l.slot_map = ggml_new_tensor_2d(ctx_host.get(), GGML_TYPE_I32, 1, g.ref[0]->ne[2]);
                 ggml_format_name(l.slot_map, "moe_cache.slot_map-%d", il);

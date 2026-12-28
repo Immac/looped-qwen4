@@ -1,3 +1,10 @@
+> **Independent fork** of [internet-projects/looped-qwen4](https://github.com/internet-projects/looped-qwen4)
+> (looped Qwen4-35B recurrence adapter for llama.cpp). Carries: adaptive early-exit
+> loop (Rapid-MLX port), shared-weight expert-copy fix, P40/sm_61 CUDA build, and
+> Dell P40 bench data. Not a mirror of upstream and not PR-ing into it — see
+> [LOOPED-PREFILL-FIX.md](LOOPED-PREFILL-FIX.md) for what this branch changes and
+> what is broken. Upstream credit: internet-projects/looped-qwen4 and ggml-org/llama.cpp.
+
 # llama.cpp
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)

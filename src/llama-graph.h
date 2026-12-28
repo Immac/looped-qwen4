@@ -883,6 +883,8 @@ struct llm_graph_params {
 
     llm_graph_type gtype;
 
+    int loop_passes_req = 0; // adaptive recurrent depth: passes this graph must be built for
+
     ggml_backend_sched_t sched;
     ggml_backend_t backend_cpu;
 
@@ -959,6 +961,10 @@ struct llm_graph_params {
         }
 
         if (n_outputs != other.n_outputs) {
+            return false;
+        }
+
+        if (loop_passes_req != other.loop_passes_req) {
             return false;
         }
 

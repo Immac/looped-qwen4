@@ -3253,6 +3253,52 @@ struct llama_model_qwen4exp : public llama_model_base {
         graph_mtp(const llm_graph_params & params);
     };
 
+    // optional recurrent depth (Open-Channel v4 loop): the core [loop_start, loop_end) runs loop_passes times,
+    // later passes get their own cache slots after the physical layers and share the physical weights
+    void post_arch_tensors(llama_model_loader & ml) override;
+    bool shares_layer_weights() const override { return loop_passes > 1; }
+    void load_phys_tensors(llama_model_loader & ml);
+    int  layer_phys(int il) const { return il < n_phys ? il : (int) loop_start + (il - n_phys) % (int) (loop_end - loop_start); }
+
+    struct loop_mixer {
+        int il = -1;                  // physical layer the mixer runs before
+        ggml_tensor * norm  = nullptr; // [n_embd, hc], already 1 + w
+        ggml_tensor * mix_a = nullptr; // [hc*n_embd, rank]
+        ggml_tensor * mix_b = nullptr; // [rank, hc*n_embd]
+        ggml_tensor * gamma = nullptr; // [n_embd, hc, passes - 1], tanh folded
+        ggml_tensor * opd   = nullptr; // [n_embd, hc, passes - 1], 1 + tanh(.) folded
+    };
+
+    int      n_phys        = 0;
+    uint32_t loop_start    = 0;
+    uint32_t loop_end      = 0;
+    uint32_t loop_passes   = 1;
+    float    loop_cd_omega = 0.0f;
+    ggml_tensor * loop_norm_s  = nullptr; // [n_embd, hc], already 1 + w
+    ggml_tensor * loop_norm_a  = nullptr;
+    ggml_tensor * loop_entry_a = nullptr; // [2*hc*n_embd, rank]
+    ggml_tensor * loop_entry_b = nullptr; // [rank, hc*n_embd]
+    ggml_tensor * loop_gs      = nullptr; // [n_embd, hc, passes - 1]
+    ggml_tensor * loop_gm      = nullptr; // [n_embd, hc, passes - 1]
+    std::vector<loop_mixer> loop_mixers;
+    // adaptive recurrent depth (Rapid-MLX syndrome early exit): after each decode token,
+    // the pass-0 syndrome decides how many passes the next token runs
+    bool     loop_adaptive = false;
+    float    loop_tau1     = 2.536153f; // syndrome threshold to continue past pass 1
+    float    loop_tau2     = 2.607781f; // syndrome threshold to continue past pass 2
+    mutable int adaptive_passes = 0;     // passes for the next decode (0/1 = plain model)
+    mutable bool loop_prev_cont1 = false; // hysteresis state: continue past tau1 last token
+    mutable bool loop_prev_cont2 = false; // hysteresis state: continue past tau2 last token
+    mutable ggml_tensor * syn0_dev = nullptr; // pass-0 syndrome tensor of the last built graph
+    llama_hparams hparams_file; // hparams as stored in the file, for loading the physical tensors
+
+    struct graph_loop : public graph {
+        graph_loop(const llm_graph_params & params);
+    };
+
+    virtual int loop_passes_req() const override { return loop_adaptive ? adaptive_passes : 0; }
+    virtual void loop_sync_syndrome() const override;
+
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
 };
 

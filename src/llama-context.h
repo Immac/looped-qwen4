@@ -421,11 +421,13 @@ private:
     // state of sched_copy_experts, reset before each graph compute
     struct copy_experts_info {
         const ggml_tensor *  ids = nullptr;
+        std::vector<const ggml_tensor *> ids_list;
         std::vector<int32_t> ids_data;
         std::vector<bool>    used;
 
         void reset() {
             ids = nullptr;
+            ids_list.clear();
             ids_data.clear();
             used.clear();
         }

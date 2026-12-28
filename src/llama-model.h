@@ -1064,6 +1064,11 @@ struct llama_model {
     // graph size budget: max graph nodes per model tensor
     virtual uint32_t graph_nodes_per_tensor() const { return 8; }
 
+    // adaptive recurrent depth: passes the NEXT decode should use (0 = model default)
+    virtual int loop_passes_req() const { return 0; }
+    // sync any adaptive-loop syndrome tensor to the host after a decode
+    virtual void loop_sync_syndrome() const {}
+
     // apply Hadamard transform to the lightning indexer keys
     virtual bool lid_k_hdmd() const { return false; }
 
@@ -1081,6 +1086,7 @@ struct llama_model {
 
     // optional, runs after the scale pass
     virtual void post_arch_tensors(llama_model_loader &) {}
+    virtual bool shares_layer_weights() const { return false; }
 
 protected:
     llama_model_params params;

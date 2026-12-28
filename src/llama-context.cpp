@@ -1882,6 +1882,10 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         return nullptr;
     }
 
+    // adaptive recurrent depth (qwen4exp loop): read the pass-0 syndrome and pick the
+    // pass count for the NEXT decode token
+    model.loop_sync_syndrome();
+
     ret = GGML_STATUS_SUCCESS;
 
     return res;
@@ -3112,6 +3116,7 @@ llm_graph_params llama_context::graph_params(
         /*.cparams     =*/ cparams,
         /*.ubatch      =*/ ubatch,
         /*.gtype       =*/ gtype,
+        /*.loop_passes_req=*/ model.loop_passes_req(),
         /*.sched       =*/ sched.get(),
         /*.backend_cpu =*/ backend_cpu,
         /*.cvec        =*/ cvec.get(),
@@ -3208,35 +3213,41 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
         return false;
     }
 
-    // Later loop passes can select different experts from the same device copy.
-    // TODO: copy only the experts needed by each pass (see #32807 and #32809).
-    if (lctx->model.arch == LLM_ARCH_INKLING2_LOOP) {
-        return false;
-    }
-
-    const ggml_tensor * ids = node->src[2];
-    if (ggml_nelements(ids) == 0) {
-        return true;
-    }
-
     const int64_t n_expert    = src->ne[2];
     const size_t  expert_size = src->nb[2];
 
-    if (ids != st.ids || (int64_t) st.used.size() != n_expert) {
-        st.ids_data.resize(ggml_nbytes(ids)/sizeof(int32_t));
-        ggml_backend_tensor_get_async(backend, ids, st.ids_data.data(), 0, ggml_nbytes(ids));
-        ggml_backend_synchronize(backend);
-
-        st.used.assign(n_expert, false);
-        for (int64_t i1 = 0; i1 < ids->ne[1]; i1++) {
-            for (int64_t i0 = 0; i0 < ids->ne[0]; i0++) {
-                const int32_t id = st.ids_data[i1*ids->nb[1]/sizeof(int32_t) + i0*ids->nb[0]/sizeof(int32_t)];
-                GGML_ASSERT(id >= 0 && id < n_expert);
-                st.used[id] = true;
-            }
+    // Later loop passes can select different experts from the same device copy, and the
+    // callback only sees the current split's view (the first reader = pass 0), so a union of
+    // the split's ids would miss later passes' selections. For shared-weight models, treat
+    // every expert as used: the grouping loop below then hits the moe cache's device bank
+    // per expert and async-uploads only the gaps — a superset, always sound.
+    const bool shared = lctx->model.shares_layer_weights();
+    std::vector<const ggml_tensor *> ids_list;
+    if (shared) {
+        st.used.assign(n_expert, true);
+        st.ids_list.assign(1, nullptr);
+    } else {
+        const ggml_tensor * ids = node->src[2];
+        if (ggml_nelements(ids) == 0) {
+            return true;
         }
+        if (ids != st.ids || (int64_t) st.used.size() != n_expert) {
+            st.ids_data.resize(ggml_nbytes(ids)/sizeof(int32_t));
+            ggml_backend_tensor_get_async(backend, ids, st.ids_data.data(), 0, ggml_nbytes(ids));
+            ggml_backend_synchronize(backend);
 
-        st.ids = ids;
+            st.used.assign(n_expert, false);
+            for (int64_t i1 = 0; i1 < ids->ne[1]; i1++) {
+                for (int64_t i0 = 0; i0 < ids->ne[0]; i0++) {
+                    const int32_t id = st.ids_data[i1*ids->nb[1]/sizeof(int32_t) + i0*ids->nb[0]/sizeof(int32_t)];
+                    GGML_ASSERT(id >= 0 && id < n_expert);
+                    st.used[id] = true;
+                }
+            }
+
+            st.ids = ids;
+        }
+        ids_list.push_back(ids);
     }
 
     // group consecutive experts and copy them together

@@ -33,3 +33,10 @@ diverged from internet-projects/looped-qwen4 main which carries release tooling)
 - `--loop 1` without `--loop-file` SIGFPEs (upstream fork bug, untouched).
 - INFO-level logs from qwen4exp.cpp never reach the server log (telemetry is
   ERROR-level on purpose).
+
+## Update 2026-12-28 (post a7b4ab907)
+- Repeat-run prefill collapse: RESOLVED as bench artifact + bank warmth. speed_chat now
+  nonce'd; steady state flat (soak 556-564 x5). Container cold starts can land ~38
+  (UVM residency at startup); warm starts match host (517-558).
+- Promoted to llama-swap roster as looped-qwen4-35b (np2, q4_0 KV, 14 GiB bank).
+  Do NOT add --mmproj here: it pins ~2 GiB and evicts the MoE bank on a 24 GiB card.

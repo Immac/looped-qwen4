@@ -40,3 +40,24 @@ diverged from internet-projects/looped-qwen4 main which carries release tooling)
   (UVM residency at startup); warm starts match host (517-558).
 - Promoted to llama-swap roster as looped-qwen4-35b (np2, q4_0 KV, 14 GiB bank).
   Do NOT add --mmproj here: it pins ~2 GiB and evicts the MoE bank on a 24 GiB card.
+
+## Final findings (2026-12-29)
+
+- Roster: looped-qwen4-35b is an ON-DEMAND lane (long-context retrieval / throughput);
+  stock qwen4-35b-a3b is the default/pi lane. Config: -ctk q8_0 -ctv q8_0 -c 262144
+  -np 2 --moe-cache-mib 14336 --loop 3 + adaptive taus 2.65/2.72. NO --mmproj (pins
+  ~2 GiB, evicts the MoE bank on a 24 GiB card).
+- Bench (2026-12-28): prefill 742.8 / decode 40.7 t/s; needle-16k PASS 23.8s;
+  needle-64k PASS 305.9 t/s; tools 9/10 (c5 judgement coin flip); tasks 7/8 in 57.8s.
+  Stock: 679.8 / 38.8; needle-16k 32s; needle-64k PASS 213s; tools 10/10; tasks 33.9s.
+- Adaptive early-exit == fixed-3-pass quality (7/8, needle PASS) at 4.7x less wall.
+- Published controlled re-test (tiltastech, Dec 7): looped ties stock overall
+  (82.6 vs 82.0), halves thinking tokens on structured tasks, no hard-math gain.
+  The P40 pays the per-pass tax (cpu-moe + UVM, no MTP): tasks wall 57.8 vs 33.9.
+- Judgement probe (8 incidents): looped escalate 3 / approve 5 (defensible);
+  stock approve 6 / escalate 2 and answers APPROVE on c5's twin. Without an explicit
+  "one tool call" instruction the looped arm sometimes answers in prose.
+- Ops: systemd-oomd kills on swap pressure and poisons mid-bench numbers (274s tasks
+  run was an oom corpse); speed_chat must nonce prompts (LCP cache tail faked a 10x
+  regression); cold-start slowness is MoE-bank residency, mitigated by a 60s host
+  warm timer (post-reload first request 549.9 t/s).
